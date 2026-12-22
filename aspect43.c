@@ -8,7 +8,7 @@
  *  - Home screen and menus: the interface library (PUI) keeps UIViewport
  *    objects. ShellUI resets the one its screens use all the time, so the
  *    screens are pointed at the renderer's default one, set to 1920x810.
- *  - Listed apps (crop_apps, CROP_PATH): a centred 4:3 crop through the system
+ *  - Title ids listed in CROP_PATH (none by default): a centred 4:3 crop through the system
  *    zoom rectangle instead, for emulators that output 4:3 inside 16:9.
  *
  * The offsets are for firmware 13.42 ONLY; other versions are refused.
@@ -250,21 +250,21 @@ static int in_renderer(uint64_t a) {
 static const float Z_FULL[4] = {0, 0, 3840, 2160}, Z_CROP[4] = {480, 0, 2880, 2160}, G_BOX[4] = {0, 270, 3840, 1620};
 static uint64_t defv, oldv, scr[MAXPAIR]; static int ns;
 
-/* Apps shown as a centred 4:3 crop of their 16:9 picture instead of a
- * letterbox (4:3 emulators). More title ids can be listed in CROP_PATH, one
- * per line. The crop covers the whole output, so it is only on while such an
- * app is in front; menus go back to the letterbox. */
+/* Title ids listed here, one per line, are shown as a centred 4:3 crop of their
+ * 16:9 picture instead of a letterbox, e.g. 4:3 emulators. No file, no crops.
+ * The crop covers the whole output, so it is only on while such an app is in
+ * front; menus go back to the letterbox. */
 #define CROP_PATH "/data/aspect43.crop"
-static const char *const crop_apps[] = {"PPSA99251" /* OGBox */, "PPSA99203" /* PS5SX2 */};
 int sceSystemServiceGetAppFocusedAppStatus(void *status, void *spare);
 int sceLncUtilGetAppTitleId(uint32_t app_id, char *title);
 int sceLncUtilInitialize(void);
 
-static int excluded(const char *t) {
+static int wants_crop(const char *t) {
   char l[64]; int hit = 0;
-  for (size_t i = 0; i < sizeof crop_apps / sizeof *crop_apps; i++) hit |= !strncmp(t, crop_apps[i], 9);
-  FILE *f = hit ? NULL : fopen(CROP_PATH, "r");
-  if (f) { while (!hit && fgets(l, sizeof l, f)) hit = strlen(l) >= 9 && !strncmp(t, l, 9); fclose(f); }
+  FILE *f = fopen(CROP_PATH, "r");
+  if (!f) return 0;
+  while (!hit && fgets(l, sizeof l, f)) hit = strlen(l) >= 9 && !strncmp(t, l, 9);
+  fclose(f);
   return hit;
 }
 /* 1 game or app in front (title filled in), 0 home screen or menus, -1 other or unknown. */
@@ -374,7 +374,7 @@ static int resident(void) {
     if (tick % 40 == 0) fixes = 0; /* about 10 s */
     if (game_in_front(now) >= 0) { /* must be the same twice running */
       if (!strcmp(now, last) && strcmp(now, cur)) {
-        int c = excluded(now);
+        int c = wants_crop(now);
         strcpy(cur, now); if (c != own) fixes = 0;
         own = c;
         out("in front: %s, %s\n", cur, own ? "crop" : "letterbox");
